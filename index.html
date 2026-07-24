@@ -262,6 +262,27 @@
   .chat-opt-btn:hover{ border-color:var(--cyan); color:var(--cyan);}
   .chat-body::-webkit-scrollbar{width:5px;} .chat-body::-webkit-scrollbar-thumb{background:var(--glass-border); border-radius:3px;}
 
+  /* ============ CHAT: mode tabs, input row, typing, live agent ============ */
+  .chat-tabs{ display:flex; border-bottom:1px solid var(--line); background:var(--surface-2); flex-shrink:0;}
+  .chat-tab{ flex:1; background:none; border:none; padding:11px 6px; font-family:var(--font-mono); font-size:11.5px; color:var(--muted); display:flex; align-items:center; justify-content:center; gap:6px; border-bottom:2px solid transparent;}
+  .chat-tab.active{ color:var(--text); border-bottom-color:var(--cyan);}
+  .live-dot{ width:6px; height:6px; border-radius:50%; background:#34D399; display:inline-block; box-shadow:0 0 0 0 rgba(52,211,153,.6); animation:live-pulse 1.8s infinite;}
+  @keyframes live-pulse{ 0%{box-shadow:0 0 0 0 rgba(52,211,153,.5);} 70%{box-shadow:0 0 0 6px rgba(52,211,153,0);} 100%{box-shadow:0 0 0 0 rgba(52,211,153,0);} }
+  .chat-body{ flex:1; min-height:0;}
+  .chat-input-row{ display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); flex-shrink:0; background:var(--surface);}
+  .chat-input-row input{ flex:1; background:var(--surface-2); border:1px solid var(--glass-border); border-radius:999px; padding:10px 16px; color:var(--text); font-family:var(--font-body); font-size:13.5px; outline:none;}
+  .chat-input-row input:focus{ border-color:var(--cyan);}
+  .chat-input-row button{ width:38px; height:38px; border-radius:50%; background:linear-gradient(135deg,var(--magenta),var(--cyan)); color:#08080B; border:none; font-size:14px; flex-shrink:0;}
+  .agent-msg{ display:flex; gap:8px; align-self:flex-start; max-width:88%;}
+  .agent-avatar{ width:26px; height:26px; border-radius:50%; background:linear-gradient(135deg,var(--magenta),var(--cyan)); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#08080B; flex-shrink:0; margin-top:2px;}
+  .agent-msg .bubble{ background:var(--surface-2); padding:10px 13px; border-radius:12px; border-bottom-left-radius:3px; font-size:13.5px; line-height:1.45;}
+  .agent-meta{ font-family:var(--font-mono); font-size:10px; color:var(--muted); align-self:flex-start; margin:-4px 0 2px 34px;}
+  .typing-indicator{ display:flex; gap:4px; align-self:flex-start; padding:11px 14px; background:var(--surface-2); border-radius:12px; border-bottom-left-radius:3px;}
+  .typing-indicator span{ width:6px; height:6px; border-radius:50%; background:var(--muted); animation:typing-bounce 1.2s infinite;}
+  .typing-indicator span:nth-child(2){ animation-delay:.15s;} .typing-indicator span:nth-child(3){ animation-delay:.3s;}
+  @keyframes typing-bounce{ 0%,60%,100%{transform:translateY(0); opacity:.5;} 30%{transform:translateY(-4px); opacity:1;} }
+  .chat-sys-note{ align-self:center; font-family:var(--font-mono); font-size:10.5px; color:var(--muted); background:var(--glass); border:1px solid var(--glass-border); padding:6px 12px; border-radius:999px; text-align:center; max-width:92%;}
+
   /* utility */
   .reveal{ opacity:0; transform:translateY(24px); transition:opacity .7s ease, transform .7s ease;}
   .reveal.show{ opacity:1; transform:translateY(0);}
@@ -856,10 +877,19 @@
 <!-- ============ CHATBOT ============ -->
 <div class="chat-window" id="chatWindow">
   <div class="chat-head">
-    <div><strong>Distortion Assistant</strong><span>Usually replies in minutes</span></div>
+    <div><strong>Distortion Assistant</strong><span id="chatHeadSub">Usually replies in minutes</span></div>
     <button class="chat-close" id="chatClose">✕</button>
   </div>
-  <div class="chat-body" id="chatBody"></div>
+  <div class="chat-tabs">
+    <button class="chat-tab active" id="tabBot" data-mode="bot">🤖 Guided Assistant</button>
+    <button class="chat-tab" id="tabLive" data-mode="live">💬 Live Agent <span class="live-dot" id="liveDot"></span></button>
+  </div>
+  <div class="chat-body" id="chatBodyBot"></div>
+  <div class="chat-body" id="chatBodyLive" style="display:none;"></div>
+  <div class="chat-input-row">
+    <input type="text" id="chatInput" placeholder="Type a message…" autocomplete="off">
+    <button id="chatSend" aria-label="Send">➤</button>
+  </div>
 </div>
 
 <script>
@@ -1030,26 +1060,77 @@ bookingForm.addEventListener('submit', (e)=>{
   }
 });
 
-/* ============ CHATBOT ============ */
+/* ============ CHATBOT: guided AI-style assistant + live agent interface ============ */
 const chatToggle = document.getElementById('chatToggle');
 const heroChatBtn = document.getElementById('heroChatBtn');
 const chatWindow = document.getElementById('chatWindow');
 const chatClose = document.getElementById('chatClose');
-const chatBody = document.getElementById('chatBody');
+const chatBodyBot = document.getElementById('chatBodyBot');
+const chatBodyLive = document.getElementById('chatBodyLive');
+const chatInput = document.getElementById('chatInput');
+const chatSend = document.getElementById('chatSend');
+const chatHeadSub = document.getElementById('chatHeadSub');
+let chatMode = 'bot';
 
-function openChat(){ chatWindow.classList.add('open'); if(!chatBody.dataset.started) startChat(); }
+function openChat(){ chatWindow.classList.add('open'); if(!chatBodyBot.dataset.started) startBotChat(); chatInput.focus(); }
 chatToggle.addEventListener('click', openChat);
 heroChatBtn.addEventListener('click', openChat);
 chatClose.addEventListener('click', ()=> chatWindow.classList.remove('open'));
 
-function addMsg(text, from){
+document.querySelectorAll('.chat-tab').forEach(tab=>{
+  tab.addEventListener('click', ()=>{
+    document.querySelectorAll('.chat-tab').forEach(t=>t.classList.remove('active'));
+    tab.classList.add('active');
+    chatMode = tab.dataset.mode;
+    chatBodyBot.style.display = chatMode==='bot' ? 'flex' : 'none';
+    chatBodyLive.style.display = chatMode==='live' ? 'flex' : 'none';
+    chatHeadSub.textContent = chatMode==='bot' ? 'Guided assistant · replies instantly' : 'Live agent · usually replies in minutes';
+    chatInput.placeholder = chatMode==='bot' ? 'Type a message…' : 'Message a live agent…';
+    if(chatMode==='live' && !chatBodyLive.dataset.started) startLiveChat();
+  });
+});
+
+/* ---- shared bubble helpers (each takes the target body element) ---- */
+function addMsg(body, text, from){
   const m = document.createElement('div');
   m.className = 'msg ' + from;
   m.textContent = text;
-  chatBody.appendChild(m);
-  chatBody.scrollTop = chatBody.scrollHeight;
+  body.appendChild(m);
+  body.scrollTop = body.scrollHeight;
 }
-function addOptions(options){
+function addAgentMsg(body, name, text){
+  const wrap = document.createElement('div');
+  wrap.className = 'agent-msg';
+  wrap.innerHTML = `<div class="agent-avatar">${name.charAt(0)}</div><div class="bubble"></div>`;
+  wrap.querySelector('.bubble').textContent = text;
+  body.appendChild(wrap);
+  const meta = document.createElement('div');
+  meta.className = 'agent-meta';
+  meta.textContent = name + ' · ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  body.appendChild(meta);
+  body.scrollTop = body.scrollHeight;
+}
+function addSysNote(body, text){
+  const n = document.createElement('div');
+  n.className = 'chat-sys-note';
+  n.textContent = text;
+  body.appendChild(n);
+  body.scrollTop = body.scrollHeight;
+}
+function showTyping(body){
+  const t = document.createElement('div');
+  t.className = 'typing-indicator';
+  t.id = 'typing-' + body.id;
+  t.innerHTML = '<span></span><span></span><span></span>';
+  body.appendChild(t);
+  body.scrollTop = body.scrollHeight;
+  return t;
+}
+function hideTyping(body){
+  const t = document.getElementById('typing-' + body.id);
+  if(t) t.remove();
+}
+function addOptions(body, options){
   const wrap = document.createElement('div');
   wrap.className = 'chat-options';
   options.forEach(opt=>{
@@ -1057,37 +1138,197 @@ function addOptions(options){
     b.className = 'chat-opt-btn';
     b.textContent = opt.label;
     b.addEventListener('click', ()=>{
-      addMsg(opt.label, 'user');
+      addMsg(body, opt.label, 'user');
       wrap.remove();
-      setTimeout(()=> opt.action(), 350);
+      const typing = showTyping(body);
+      setTimeout(()=>{ hideTyping(body); opt.action(); }, 500 + Math.random()*400);
     });
     wrap.appendChild(b);
   });
-  chatBody.appendChild(wrap);
-  chatBody.scrollTop = chatBody.scrollHeight;
+  body.appendChild(wrap);
+  body.scrollTop = body.scrollHeight;
 }
-const menu = [
-  {label:'🎨 Graphic Design', action:()=>{ addMsg('We design logos, posters, branding and business cards. Want to book a design service?', 'bot'); addOptions([{label:'Book now', action: goBooking},{label:'← Back to menu', action: mainMenu}]);}},
-  {label:'🔐 Cyber Security', action:()=>{ addMsg('We offer network security, website protection and penetration testing.', 'bot'); addOptions([{label:'Book now', action: goBooking},{label:'← Back to menu', action: mainMenu}]);}},
-  {label:'📸 Photography', action:()=>{ addMsg('Weddings, events, studio and product photography.', 'bot'); addOptions([{label:'Book now', action: goBooking},{label:'← Back to menu', action: mainMenu}]);}},
-  {label:'🎧 DJ Services', action:()=>{ addMsg('Weddings, birthdays, corporate events and clubs.', 'bot'); addOptions([{label:'Book now', action: goBooking},{label:'← Back to menu', action: mainMenu}]);}},
-  {label:'📅 Book a Service', action: goBooking},
-  {label:'📞 Contact Us', action:()=>{ addMsg('You can reach us on 0742 438 180 or distortionentertainment1@gmail.com.', 'bot'); addOptions([{label:'← Back to menu', action: mainMenu}]); }},
-];
+
+/* =========================================================
+   GUIDED AI-STYLE ASSISTANT (bot mode)
+   A small state machine that asks follow-up questions per
+   service instead of a flat menu — this is what "guided
+   conversation" means here. It also understands a handful of
+   typed keywords (price, security, book, human, hours...).
+   It is NOT a general-purpose LLM: wiring this box up to one
+   (e.g. the Claude API) would need a backend to hold the API
+   key safely — see README.
+========================================================= */
+let botState = { flow:null, step:0, answers:{} };
+
+const serviceFlows = {
+  design:{
+    label:'Graphic Design',
+    questions:[
+      {q:"What kind of design do you need — logo, poster, branding, or something else?", key:'type'},
+      {q:"Do you have an existing brand (colors/logo) to work from, or starting fresh?", key:'existing'},
+      {q:"What's your rough timeline — this week, this month, or flexible?", key:'timeline'}
+    ],
+    summary:(a)=> `Got it — a ${a.type||'design'} project${a.existing?`, working ${/fresh|new/i.test(a.existing)?'from scratch':'from an existing brand'}`:''}, timeline: ${a.timeline||'flexible'}. I'd put this in our Standard tier as a starting point.`
+  },
+  security:{
+    label:'Cyber Security',
+    questions:[
+      {q:"Is this for a website, an internal network, or both?", key:'scope'},
+      {q:"Have you had a security review done before, or is this the first one?", key:'history'},
+      {q:"Any specific concern — a recent incident, or just routine hardening?", key:'concern'}
+    ],
+    summary:(a)=> `Understood — ${a.scope||'your systems'}, ${/first|no|never/i.test(a.history||'')?'first review':'a follow-up review'}. ${a.concern? 'Noted concern: '+a.concern+'.' : ''} A pen test is usually the right starting point here.`
+  },
+  photo:{
+    label:'Photography',
+    questions:[
+      {q:"What's the occasion — wedding, event, studio portraits, or product shots?", key:'occasion'},
+      {q:"What date and roughly how many hours of coverage?", key:'when'},
+      {q:"Any must-have shots or a particular style you love?", key:'style'}
+    ],
+    summary:(a)=> `Nice — ${a.occasion||'your shoot'}, around ${a.when||'a date to confirm'}. ${a.style?('Style noted: '+a.style+'.'):''} That maps to our Standard or Premium tier depending on hours.`
+  },
+  dj:{
+    label:'DJ Services',
+    questions:[
+      {q:"What's the event — wedding, birthday, corporate, or club night?", key:'event'},
+      {q:"Roughly how many guests, and indoors or outdoors?", key:'size'},
+      {q:"Any must-play genres or a do-not-play list?", key:'music'}
+    ],
+    summary:(a)=> `Great — a ${a.event||'event'} for around ${a.size||'a group to confirm'}. ${a.music?('Music notes: '+a.music+'.'):''} We'll match a DJ and send a set outline.`
+  }
+};
+
+function startBotChat(){
+  chatBodyBot.dataset.started = '1';
+  addAgentMsg(chatBodyBot, 'Assistant', "👋 Hi! I'm the Distortion Entertainment assistant. I can walk you through any of our four services and put together a quote as we go — or just ask me something directly.");
+  botMainMenu();
+}
+function botMainMenu(){
+  addMsg(chatBodyBot, 'What are you looking for?', 'bot');
+  addOptions(chatBodyBot, [
+    {label:'🎨 Graphic Design', action:()=> beginFlow('design')},
+    {label:'🔐 Cyber Security', action:()=> beginFlow('security')},
+    {label:'📸 Photography', action:()=> beginFlow('photo')},
+    {label:'🎧 DJ Services', action:()=> beginFlow('dj')},
+    {label:'💰 Get an instant quote', action:()=>{ addMsg(chatBodyBot,'Opening the quote builder…','bot'); chatWindow.classList.remove('open'); openModal('quoteModal'); updateQuote(); }},
+    {label:'🧑\u200d💻 Talk to a human', action: switchToLive},
+    {label:'📞 Contact Us', action:()=>{ addMsg(chatBodyBot, 'You can reach us on 0742 438 180 or distortionentertainment1@gmail.com.', 'bot'); addOptions(chatBodyBot,[{label:'← Back to menu', action: botMainMenu}]); }},
+  ]);
+}
+function beginFlow(key){
+  botState = { flow:key, step:0, answers:{} };
+  askNextQuestion();
+}
+function askNextQuestion(){
+  const flow = serviceFlows[botState.flow];
+  const q = flow.questions[botState.step];
+  addMsg(chatBodyBot, q.q, 'bot');
+  addSysNote(chatBodyBot, 'Type your answer below, or pick "skip"');
+}
+function handleFlowAnswer(text){
+  const flow = serviceFlows[botState.flow];
+  const q = flow.questions[botState.step];
+  botState.answers[q.key] = text;
+  botState.step++;
+  if(botState.step < flow.questions.length){
+    askNextQuestion();
+  } else {
+    addMsg(chatBodyBot, flow.summary(botState.answers), 'bot');
+    addOptions(chatBodyBot, [
+      {label:'📅 Book this now', action: goBooking},
+      {label:'💰 See a price estimate', action:()=>{
+          const key = botState.flow;
+          document.querySelector(`input[name="qService"][value^="${flow.label}"]`)?.click();
+          chatWindow.classList.remove('open'); openModal('quoteModal'); updateQuote();
+      }},
+      {label:'← Back to menu', action: botMainMenu}
+    ]);
+    botState = {flow:null, step:0, answers:{}};
+  }
+}
 function goBooking(){
-  addMsg('Great — scroll down to the booking form and I\'ll pre-fill nothing, but it only takes a minute.', 'bot');
+  addMsg(chatBodyBot, "Great — scroll down to the booking form, it only takes a minute.", 'bot');
   chatWindow.classList.remove('open');
   document.getElementById('booking').scrollIntoView({behavior:'smooth'});
 }
-function mainMenu(){
-  addMsg('Choose a service:', 'bot');
-  addOptions(menu);
+
+/* free-text keyword handling for the bot (lightweight intent matching, not a real LLM) */
+function botHandleFreeText(text){
+  addMsg(chatBodyBot, text, 'user');
+  const typing = showTyping(chatBodyBot);
+  setTimeout(()=>{
+    hideTyping(chatBodyBot);
+    if(botState.flow){ handleFlowAnswer(text); return; }
+    const t = text.toLowerCase();
+    if(/human|agent|person|live/.test(t)) switchToLive();
+    else if(/price|cost|quote|how much/.test(t)){ addMsg(chatBodyBot,'Let me pull that up for you.','bot'); chatWindow.classList.remove('open'); openModal('quoteModal'); updateQuote(); }
+    else if(/book|reserve|schedule/.test(t)){ goBooking(); }
+    else if(/hour|open|time/.test(t)){ addMsg(chatBodyBot,"We're generally reachable 8am–8pm, every day. WhatsApp gets the fastest reply outside those hours.",'bot'); addOptions(chatBodyBot,[{label:'← Back to menu', action: botMainMenu}]); }
+    else if(/hi|hello|hey/.test(t)){ addMsg(chatBodyBot,'Hey! 👋 Want to jump into a service, or ask me something specific?','bot'); addOptions(chatBodyBot,[{label:'Show me the menu', action: botMainMenu}]); }
+    else { addMsg(chatBodyBot,"I'm a guided assistant rather than a full AI — I didn't quite catch that. Try one of the options below, or switch to Live Agent for a free-form chat.",'bot'); addOptions(chatBodyBot,[{label:'Show me the menu', action: botMainMenu},{label:'💬 Switch to Live Agent', action: switchToLive}]); }
+  }, 500 + Math.random()*500);
 }
-function startChat(){
-  chatBody.dataset.started = '1';
-  addMsg('👋 Welcome to Distortion Entertainment! We provide graphic design, cyber security, photography and DJ services.', 'bot');
-  mainMenu();
+function switchToLive(){
+  document.getElementById('tabLive').click();
 }
+
+/* =========================================================
+   LIVE AGENT INTERFACE (live mode)
+   This simulates a human-staffed live chat: a named "agent"
+   joins, shows a typing indicator, and replies with canned
+   responses matched to keywords in what you type — so the UX
+   is real, even though no human is actually on the other end
+   in this static file. A genuine live chat needs one of:
+   (a) a hosted widget like Tawk.to/Intercom/Crisp, or
+   (b) a custom backend with WebSockets and a real agent console.
+========================================================= */
+const agentName = 'Zeki';
+const liveReplies = [
+  { match:/price|cost|quote/i, reply:"I can get you a rough number right now — want me to open the quote calculator?" },
+  { match:/mpesa|pay|deposit/i, reply:"We take a small M-Pesa deposit to lock in your date, balance on delivery." },
+  { match:/date|available|book/i, reply:"Let me check the calendar — go ahead and pick a date on the booking form and I'll confirm it." },
+  { match:/security|hack|pen ?test/i, reply:"For security work we start with a scoping call, then a written report with fixes ranked by risk." },
+  { match:/dj|wedding|event/i, reply:"For events, tell me the date and guest count and I'll check DJ availability for you." },
+  { match:/design|logo|brand/i, reply:"Happy to help with that — do you have any reference designs you like the look of?" },
+  { match:/thank/i, reply:"Anytime! Anything else I can help with?" },
+];
+function startLiveChat(){
+  chatBodyLive.dataset.started = '1';
+  addSysNote(chatBodyLive, 'Connecting you to a live agent…');
+  const typing = showTyping(chatBodyLive);
+  setTimeout(()=>{
+    hideTyping(chatBodyLive);
+    addAgentMsg(chatBodyLive, agentName, "Hey, this is " + agentName + " from Distortion Entertainment 👋 What can I help you with?");
+    addSysNote(chatBodyLive, 'Prefer WhatsApp? Tap below any time.');
+    const waWrap = document.createElement('div');
+    waWrap.style.cssText = 'align-self:center;';
+    waWrap.innerHTML = `<a href="https://wa.me/254742438180" target="_blank" class="btn btn-ghost" style="padding:8px 16px; font-size:12px;">Continue on WhatsApp →</a>`;
+    chatBodyLive.appendChild(waWrap);
+  }, 1200);
+}
+function liveHandleFreeText(text){
+  addMsg(chatBodyLive, text, 'user');
+  const typing = showTyping(chatBodyLive);
+  const match = liveReplies.find(r=> r.match.test(text));
+  const reply = match ? match.reply : "Got it — noted. I'll follow up on WhatsApp or email with details if I need anything else from you.";
+  setTimeout(()=>{
+    hideTyping(chatBodyLive);
+    addAgentMsg(chatBodyLive, agentName, reply);
+  }, 700 + Math.random()*900);
+}
+
+/* ---- shared input box routes to whichever mode is active ---- */
+function sendChatInput(){
+  const text = chatInput.value.trim();
+  if(!text) return;
+  chatInput.value = '';
+  if(chatMode==='bot') botHandleFreeText(text);
+  else liveHandleFreeText(text);
+}
+chatSend.addEventListener('click', sendChatInput);
+chatInput.addEventListener('keydown', (e)=>{ if(e.key==='Enter') sendChatInput(); });
 
 /* =========================================================
    PREMIUM MODULE — all state below lives in memory only.
@@ -1519,11 +1760,8 @@ if('serviceWorker' in navigator){
   });
 }
 
-/* ---------- ADVANCED CHATBOT: guided quote + live-agent handoff ---------- */
-menu.splice(4, 0,
-  {label:'💰 Get an instant quote', action:()=>{ addMsg('Opening the quote builder for you…', 'bot'); chatWindow.classList.remove('open'); openModal('quoteModal'); updateQuote(); }},
-  {label:'🧑\u200d💻 Talk to a human', action:()=>{ addMsg('Connecting you to a live agent... for this demo, that means WhatsApp — real live chat needs a backend with agent routing (e.g. Tawk.to, Intercom, or a custom socket server).', 'bot'); addOptions([{label:'Open WhatsApp', action:()=>window.open('https://wa.me/254742438180','_blank')},{label:'← Back to menu', action: mainMenu}]); }}
-);
+/* Note: the quote shortcut and live-agent handoff are now built directly
+   into botMainMenu() above, so no extra menu patching is needed here. */
 </script>
 </body>
 </html>
